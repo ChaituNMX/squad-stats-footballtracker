@@ -6,6 +6,7 @@ import { pendingApprovalHtml } from './data.js';
 import { computePlayerStats } from './stats.js';
 import { avatarHtml } from './photos.js';
 import { POINTS } from './constants.js';
+import { seasonSelectHtml } from './season.js';
 
 function breakdownHtml(breakdown){
   const parts = [
@@ -35,13 +36,10 @@ export function renderLeaderboard(){
     wrap.innerHTML = '<div class="empty-state"><span class="display">No players yet</span>Add players in the Profile tab to start tracking stats.</div>';
     return;
   }
-  if(state.data.matches.length === 0){
-    wrap.innerHTML = '<div class="empty-state"><span class="display">No matches logged</span>Stats will appear once you log a match.</div>';
-    return;
-  }
   const stats = computePlayerStats();
   const rows = Object.values(stats).sort((a,b) => b.points - a.points || (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || b.matches - a.matches);
   wrap.innerHTML = `
+    ${seasonSelectHtml()}
     <table>
       <thead>
         <tr>

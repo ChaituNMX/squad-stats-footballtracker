@@ -1,19 +1,20 @@
-/* ---------- Yearly awards (admin-only) ----------
-   Three season-long "hall of fame" style awards, computed per calendar
+/* ---------- Yearly awards  ----------
+   Four season-long "hall of fame" style awards, computed per calendar
    year from the match date:
-   - Ballon d'Or (Player of the Year): most MVP awards that year
+   - Ballon d'Or (Player of the Year): most leaderboard points that year,
+     with the same tiebreaks as the Leaderboard tab
+   - MVP Hoarder: most MVP awards that year. Needs a single leader with
+     at least 2, otherwise it shows "No clear winner"
    - Golden Boot: most goals scored that year
    - Playmaker of the Year: most assists that year
-   Ties are shown as a shared win rather than arbitrarily picking one
-   name - these are symbolic season awards, not something worth a
-   tiebreak rule over. Shows every year present in the match data, most
+   Apart from MVP Hoarder, ties are shown as a shared win rather than
+   arbitrarily picking one name. Shows every year present in the match data, most
    recent first, not just the current year - so past seasons stay
    visible instead of disappearing once the calendar rolls over.
-   Rendered only inside the admin-settings panel, which is already
-   hidden from non-admins - nothing extra to gate here, and admins can
-   always see live current standings (no reveal delay - a section only
-   admins can see in the first place gains nothing by being locked from
-   them too).
+   Shown two ways, both one season at a time via a year dropdown:
+   - Awards page (every approved user): cards that reveal on tap
+   - Admin settings (admins only): a plain text list, no reveal
+   New years appear by themselves; nothing here is tied to a given year.
 
    Season window: tallying for a given year only counts matches dated
    Dec 30 or earlier that year - Dec 31 is a buffer day, uncounted. This
@@ -21,6 +22,13 @@
    the same way to every season, past and future. */
 import { state } from './state.js';
 import { escapeHtml } from './utils.js';
+import { computePlayerStats } from './stats.js';
+import { avatarHtml } from './photos.js';
+import { canViewData } from './auth.js';
+import { pendingApprovalHtml } from './data.js';
+import { switchPanel } from './nav.js';
+import { launchFireworks } from './fireworks.js';
+import { getAwardsYear, seasonSelectHtml } from './season.js';
 
 const CUTOFF_MONTH = 11; // December, 0-indexed
 const CUTOFF_DAY = 30;
@@ -53,13 +61,23 @@ function topPlayers(countsObj){
   return { count: max, ids: entries.filter(([, c]) => c === max).map(([id]) => id) };
 }
 
+/* Leader(s) by points, then G+A, goals and matches played - keep in step
+   with the sort in leaderboard.js. */
+function pointsLeaders(matches){
+  const compare = (a, b) => b.points - a.points || (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || b.matches - a.matches;
+  const rows = Object.values(computePlayerStats(matches)).sort(compare);
+  if(rows.length === 0 || rows[0].points === 0) return { count: 0, ids: [] };
+  return { count: rows[0].points, ids: rows.filter(r => compare(r, rows[0]) === 0).map(r => r.id) };
+}
+
 export function computeYearlyAwards(){
   const byYear = {};
   state.data.matches.forEach(m => {
     if(!isWithinAwardWindow(m.date)) return;
     const year = getYear(m.date);
     if(year === null) return;
-    if(!byYear[year]) byYear[year] = { mvpCounts: {}, goalCounts: {}, assistCounts: {} };
+    if(!byYear[year]) byYear[year] = { matches: [], mvpCounts: {}, goalCounts: {}, assistCounts: {} };
+    byYear[year].matches.push(m);
 
     if(m.pollClosed && m.mvpPlayerId){
       byYear[year].mvpCounts[m.mvpPlayerId] = (byYear[year].mvpCounts[m.mvpPlayerId] || 0) + 1;
@@ -77,38 +95,118 @@ export function computeYearlyAwards(){
   const years = Object.keys(byYear).map(Number).sort((a, b) => b - a);
   return years.map(year => ({
     year,
-    ballonDor: topPlayers(byYear[year].mvpCounts),
+    matches: byYear[year].matches,
+    ballonDor: pointsLeaders(byYear[year].matches),
+    mvpHoarder: topPlayers(byYear[year].mvpCounts),
     goldenBoot: topPlayers(byYear[year].goalCounts),
     playmaker: topPlayers(byYear[year].assistCounts)
   }));
 }
 
-function awardLine(label, emoji, award, unit){
-  if(award.count === 0){
-    return `<div style="font-size:13px; margin-bottom:4px;">${emoji} ${label}: <span style="color:rgba(22,24,28,0.4);">No winner yet</span></div>`;
-  }
-  const names = award.ids.map(id => escapeHtml(nameOf(id))).join(', ');
-  return `<div style="font-size:13px; margin-bottom:4px;">${emoji} ${label}: <strong>${names}</strong> (${award.count} ${unit}${award.count === 1 ? '' : 's'})</div>`;
+/* Player card with that season's numbers, same columns as the Leaderboard */
+function winnerCardHtml(id, row){
+  const player = state.data.players.find(p => p.id === id);
+  if(!player) return '<div class="award-note">(removed player)</div>';
+  const bio = player.profile && player.profile.bio;
+  const cells = [['MP', row.matches], ['G', row.goals], ['A', row.assists], ['G+A', row.goals + row.assists], ['Pts', row.points]];
+  return `
+    <div class="fpl-card">
+      <div class="fpl-photo-wrap">${avatarHtml(player, 96)}</div>
+      <div class="fpl-name">${escapeHtml(player.name)}</div>
+      <div class="fpl-secondary-stats">
+        ${cells.map(([label, value]) => `<div><span>${value}</span>${label}</div>`).join('')}
+      </div>
+      ${bio ? `<div class="fpl-bio">“${escapeHtml(bio)}”</div>` : ''}
+    </div>
+  `;
 }
 
-export function yearlyAwardsHtml(){
-  const awards = computeYearlyAwards();
-  if(awards.length === 0){
-    return '<div style="font-size:12px; color:rgba(22,24,28,0.5);">No matches logged yet.</div>';
+const AWARDS = [
+  { key: 'ballonDor',  title: "Ballon d'Or",           emoji: '🏆', unit: 'point' },
+  { key: 'goldenBoot', title: 'Golden Boot',           emoji: '👟', unit: 'goal' },
+  { key: 'playmaker',  title: 'Playmaker of the Year', emoji: '🎯', unit: 'assist' },
+  { key: 'mvpHoarder', title: 'MVP Hoarder',           emoji: '🏅', unit: 'MVP' }
+];
+
+/* Cards the viewer has tapped open, as "year:awardKey" */
+const revealed = new Set();
+
+/* Awards for the selected season, empty if it has no matches yet */
+function seasonAwards(){
+  const year = getAwardsYear();
+  return computeYearlyAwards().find(a => a.year === year) || {
+    year, matches: [],
+    ...Object.fromEntries(AWARDS.map(d => [d.key, { count: 0, ids: [] }]))
+  };
+}
+
+/* null means nobody wins it. MVP Hoarder needs one outright leader on 2+. */
+function winnerOf(data, key){
+  const award = data[key];
+  if(key === 'mvpHoarder') return award.ids.length === 1 && award.count > 1 ? award : null;
+  return award.count > 0 ? award : null;
+}
+
+const noWinnerText = key => key === 'mvpHoarder' ? 'No clear winner' : 'No winner yet';
+
+function awardTileHtml(def, data, stats){
+  const heading = `<div class="award-emoji">${def.emoji}</div><div class="award-title display">${def.title}</div>`;
+  if(!revealed.has(`${data.year}:${def.key}`)){
+    return `<button type="button" class="award-tile award-hidden" data-reveal="${def.key}">${heading}<div class="award-note">Tap to reveal</div></button>`;
   }
-  return awards.map(a => `
-    <div style="padding:8px 0; border-bottom:1px solid var(--line);">
-      <div style="font-family:'Space Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:rgba(22,24,28,0.5); margin-bottom:6px;">${a.year}</div>
-      ${awardLine("Ballon d'Or (Player of the Year)", '🏆', a.ballonDor, 'MVP')}
-      ${awardLine('Golden Boot', '👟', a.goldenBoot, 'goal')}
-      ${awardLine('Playmaker of the Year', '🎯', a.playmaker, 'assist')}
-    </div>
-  `).join('');
+  const award = winnerOf(data, def.key);
+  const body = award
+    ? `<div class="award-note">${award.count} ${def.unit}${award.count === 1 ? '' : 's'}</div>${award.ids.map(id => winnerCardHtml(id, stats[id])).join('')}`
+    : `<div class="award-note">${noWinnerText(def.key)}</div>`;
+  return `<div class="award-tile">${heading}${body}</div>`;
+}
+
+function awardsPageHtml(){
+  if(!state.currentUser){
+    return '<div class="empty-state"><span class="display">Sign in</span>Sign in to see the awards.</div>';
+  }
+  if(!canViewData()) return pendingApprovalHtml();
+
+  const data = seasonAwards();
+  const stats = computePlayerStats(data.matches);
+  return `
+    ${seasonSelectHtml({ allTime: false })}
+    <div class="award-grid">${AWARDS.map(def => awardTileHtml(def, data, stats)).join('')}</div>
+  `;
+}
+
+function adminListHtml(){
+  const data = seasonAwards();
+  return seasonSelectHtml({ allTime: false }) + AWARDS.map(def => {
+    const award = winnerOf(data, def.key);
+    const result = award
+      ? `<strong>${award.ids.map(id => escapeHtml(nameOf(id))).join(', ')}</strong> (${award.count} ${def.unit}${award.count === 1 ? '' : 's'})`
+      : `<span style="color:rgba(22,24,28,0.4);">${noWinnerText(def.key)}</span>`;
+    return `<div style="font-size:13px; margin-bottom:4px;">${def.emoji} ${def.title}: ${result}</div>`;
+  }).join('');
 }
 
 export function renderYearlyAwards(){
-  const wrap = document.getElementById('yearly-awards-content');
-  if(!wrap) return;
-  if(!state.isAdmin){ wrap.innerHTML = ''; return; }
-  wrap.innerHTML = yearlyAwardsHtml();
+  document.getElementById('awards-content').innerHTML = awardsPageHtml();
+  document.getElementById('yearly-awards-content').innerHTML = state.isAdmin ? adminListHtml() : '';
+}
+
+export function initAwards(){
+  document.getElementById('open-awards-btn').addEventListener('click', () => {
+    revealed.clear(); // cards start face down on every visit
+    renderYearlyAwards();
+    switchPanel('awards');
+    document.querySelector('nav').scrollIntoView(); // skip past the tall header
+  });
+  document.getElementById('awards-back-btn').addEventListener('click', () => switchPanel('squad'));
+
+  document.getElementById('awards-content').addEventListener('click', (e) => {
+    const tile = e.target.closest('[data-reveal]');
+    if(!tile) return;
+    const data = seasonAwards();
+    const key = tile.getAttribute('data-reveal');
+    revealed.add(`${data.year}:${key}`);
+    renderYearlyAwards();
+    if(winnerOf(data, key)) launchFireworks();
+  });
 }

@@ -10,6 +10,7 @@ import { getPlayerRatingValues, computeOverall } from './ratings.js';
 import { canViewData } from './auth.js';
 import { pendingApprovalHtml } from './data.js';
 import { isMyPlayer } from './ownership.js';
+import { seasonSelectHtml } from './season.js';
 
 /* Which player's card is expanded, and which player's profile form (if any)
    is currently open, in the Player Stats panel — lives in shared state
@@ -273,7 +274,7 @@ export function renderPlayerStats(){
     })
     .sort((a, b) => b.overall - a.overall || b.r.points - a.r.points || a.r.name.localeCompare(b.r.name));
 
-  wrap.innerHTML = rows.map(({ r, player, overall }) => {
+  wrap.innerHTML = seasonSelectHtml() + rows.map(({ r, player, overall }) => {
     const expanded = state.expandedPlayerId === r.id;
     const posMeta = player.profile && player.profile.position ? POSITION_META[player.profile.position] : null;
     const posBadge = posMeta

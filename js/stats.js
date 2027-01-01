@@ -2,8 +2,9 @@
    performance bonus (DEF rating only), and Best Defender awards ---------- */
 import { state } from './state.js';
 import { POINTS } from './constants.js';
+import { matchesInSeason } from './season.js';
 
-export function computePlayerStats(){
+export function computePlayerStats(matches = matchesInSeason()){
   const stats = {};
   state.data.players.forEach(p => {
     stats[p.id] = {
@@ -22,7 +23,7 @@ export function computePlayerStats(){
     };
   });
 
-  state.data.matches.forEach(m => {
+  matches.forEach(m => {
     [...m.teamA.players, ...m.teamB.players].forEach(pid => {
       if(stats[pid]) stats[pid].matches++;
     });

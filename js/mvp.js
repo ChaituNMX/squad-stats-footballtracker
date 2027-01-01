@@ -8,7 +8,7 @@
    - The moment the 10th vote lands, the poll auto-closes and a winner is
      recorded, computed by: most votes -> tiebreak on goals scored in that
      match -> tiebreak on assists scored in that match -> tiebreak on
-     whoever has FEWER total career points (i.e. lower on the leaderboard,
+     whoever has FEWER points that season (i.e. lower on the leaderboard,
      as a small boost to the underdog) -> final fallback is alphabetical
      by name, for determinism, in the vanishingly unlikely case everything
      else ties too.
@@ -19,6 +19,7 @@ import { escapeHtml, showToast, showModal } from './utils.js';
 import { computePlayerStats } from './stats.js';
 import { loadData } from './data.js';
 import { getMyOwnedPlayerId } from './ownership.js';
+import { matchesInSeason } from './season.js';
 
 const VOTES_TO_CLOSE = 10;
 
@@ -83,8 +84,8 @@ export function computeMvpWinner(match){
   candidates = stillTiedStats.filter(c => c.assists === maxAssists).map(c => c.id);
   if(candidates.length === 1) return candidates[0];
 
-  // Tiebreak 3: fewer total career points (lower on the leaderboard) wins
-  const careerStats = computePlayerStats();
+  // Tiebreak 3: fewer season points (lower on the leaderboard) wins
+  const careerStats = computePlayerStats(matchesInSeason(Number(match.date.slice(0, 4))));
   const minPoints = Math.min(...candidates.map(id => (careerStats[id] ? careerStats[id].points : 0)));
   candidates = candidates.filter(id => (careerStats[id] ? careerStats[id].points : 0) === minPoints);
   if(candidates.length === 1) return candidates[0];

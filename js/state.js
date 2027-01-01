@@ -15,5 +15,6 @@ export const state = {
   editingMatchId: null,
   expandedPlayerId: null,
   expandedLeaderboardId: null,
-  profileEditPlayerId: null
+  profileEditPlayerId: null,
+  season: null
 };

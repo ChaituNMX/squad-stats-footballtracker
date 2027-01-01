@@ -5,6 +5,7 @@ import { avatarHtml } from './photos.js';
 import { computeOverall } from './ratings.js';
 import { computePlayerStats } from './stats.js';
 import { POSITION_META } from './constants.js';
+import { matchesInSeason, currentYear } from './season.js';
 
 function nameOf(id){
   const p = state.data.players.find(p => p.id === id);
@@ -25,7 +26,7 @@ function mvpMiniCardHtml(match){
   const player = state.data.players.find(p => p.id === match.mvpPlayerId);
   if(!player) return '';
   const { goals, assists } = goalsAssistsInMatch(match, player.id);
-  const statRow = computePlayerStats()[player.id];
+  const statRow = computePlayerStats(matchesInSeason(currentYear()))[player.id];
   const overall = computeOverall(player, statRow);
   const pr = player.profile || {};
   const posMeta = pr.position ? POSITION_META[pr.position] : null;
@@ -61,12 +62,13 @@ function mvpMiniCardHtml(match){
 
 export function renderScoreboard(){
   const el = document.getElementById('scoreboard');
-  if(state.data.matches.length === 0){
+  const matches = matchesInSeason(currentYear());
+  if(matches.length === 0){
     el.className = 'scoreboard empty';
-    el.textContent = 'Log your first match to see it here';
+    el.textContent = `No matches in ${currentYear()} yet`;
     return;
   }
-  const m = [...state.data.matches].sort((a,b)=> (new Date(b.date) - new Date(a.date)) || ((b.createdAt||0) - (a.createdAt||0)))[0];
+  const m = [...matches].sort((a,b)=> (new Date(b.date) - new Date(a.date)) || ((b.createdAt||0) - (a.createdAt||0)))[0];
   el.className = 'scoreboard';
   el.innerHTML = `
     <div class="side">

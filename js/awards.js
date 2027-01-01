@@ -28,7 +28,7 @@ import { canViewData } from './auth.js';
 import { pendingApprovalHtml } from './data.js';
 import { switchPanel } from './nav.js';
 import { launchFireworks } from './fireworks.js';
-import { getAwardsYear, seasonSelectHtml } from './season.js';
+import { getAwardsYear, seasonSelectHtml, seasonYears, currentYear } from './season.js';
 
 const CUTOFF_MONTH = 11; // December, 0-indexed
 const CUTOFF_DAY = 30;
@@ -131,9 +131,24 @@ const AWARDS = [
 /* Cards the viewer has tapped open, as "year:awardKey" */
 const revealed = new Set();
 
-/* Awards for the selected season, empty if it has no matches yet */
-function seasonAwards(){
-  const year = getAwardsYear();
+/* The Awards page keeps its own year and opens on last year. The admin list
+   follows the season dropdown used everywhere else. */
+const awardsPageYear = () => state.awardsPageSeason ?? currentYear() - 1;
+
+function awardsPageSelectHtml(){
+  const selected = awardsPageYear();
+  const years = [...new Set([...seasonYears(), currentYear() - 1])].sort((a, b) => b - a);
+  return `
+    <label class="season-picker">Season
+      <select id="awards-page-year">
+        ${years.map(y => `<option value="${y}" ${y === selected ? 'selected' : ''}>${y}</option>`).join('')}
+      </select>
+    </label>
+  `;
+}
+
+/* Awards for one year, empty if it has no matches */
+function seasonAwards(year){
   return computeYearlyAwards().find(a => a.year === year) || {
     year, matches: [],
     ...Object.fromEntries(AWARDS.map(d => [d.key, { count: 0, ids: [] }]))
@@ -167,16 +182,16 @@ function awardsPageHtml(){
   }
   if(!canViewData()) return pendingApprovalHtml();
 
-  const data = seasonAwards();
+  const data = seasonAwards(awardsPageYear());
   const stats = computePlayerStats(data.matches);
   return `
-    ${seasonSelectHtml({ allTime: false })}
+    ${awardsPageSelectHtml()}
     <div class="award-grid">${AWARDS.map(def => awardTileHtml(def, data, stats)).join('')}</div>
   `;
 }
 
 function adminListHtml(){
-  const data = seasonAwards();
+  const data = seasonAwards(getAwardsYear());
   return seasonSelectHtml({ allTime: false }) + AWARDS.map(def => {
     const award = winnerOf(data, def.key);
     const result = award
@@ -194,16 +209,23 @@ export function renderYearlyAwards(){
 export function initAwards(){
   document.getElementById('open-awards-btn').addEventListener('click', () => {
     revealed.clear(); // cards start face down on every visit
+    state.awardsPageSeason = null; // and on last year
     renderYearlyAwards();
     switchPanel('awards');
     document.querySelector('nav').scrollIntoView(); // skip past the tall header
   });
   document.getElementById('awards-back-btn').addEventListener('click', () => switchPanel('squad'));
 
+  document.getElementById('awards-content').addEventListener('change', (e) => {
+    if(e.target.id !== 'awards-page-year') return;
+    state.awardsPageSeason = Number(e.target.value);
+    renderYearlyAwards();
+  });
+
   document.getElementById('awards-content').addEventListener('click', (e) => {
     const tile = e.target.closest('[data-reveal]');
     if(!tile) return;
-    const data = seasonAwards();
+    const data = seasonAwards(awardsPageYear());
     const key = tile.getAttribute('data-reveal');
     revealed.add(`${data.year}:${key}`);
     renderYearlyAwards();

@@ -8,6 +8,7 @@ import { showToast } from './utils.js';
 import { loadData, renderAll } from './data.js';
 import { refreshAdminPanels } from './feedback.js';
 import { renderSquad } from './squad.js';
+import { renderYearlyAwards } from './awards.js';
 import { renderHistory } from './history.js';
 import { renderPlayerStats } from './playerProfile.js';
 import { exitEditMode, resetMatchForm } from './match.js';
@@ -24,6 +25,7 @@ export function updateAdminUI(){
   renderSquad();
   renderHistory();
   renderPlayerStats();
+  renderYearlyAwards();
 }
 
 export function updateNavVisibility(){

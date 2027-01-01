@@ -6,6 +6,7 @@ import { canViewData } from './auth.js';
 import { pendingApprovalHtml, loadData } from './data.js';
 import { enterEditMode } from './match.js';
 import { mvpSectionHtml, initMvpVoting } from './mvp.js';
+import { matchesInSeason, getSeason, seasonSelectHtml } from './season.js';
 
 export function playerName(id){
   const p = state.data.players.find(p => p.id === id);
@@ -50,12 +51,13 @@ export function renderHistory(){
     wrap.innerHTML = pendingApprovalHtml();
     return;
   }
-  if(state.data.matches.length === 0){
-    wrap.innerHTML = '<div class="empty-state"><span class="display">No matches yet</span>Log your first match and it will show up here.</div>';
+  const matches = matchesInSeason();
+  if(matches.length === 0){
+    wrap.innerHTML = seasonSelectHtml() + `<div class="empty-state"><span class="display">${getSeason() === 'all' ? 'No matches yet' : `No matches in ${getSeason()}`}</span>Matches will show up here once logged.</div>`;
     return;
   }
-  const sorted = [...state.data.matches].sort((a,b)=> (new Date(b.date) - new Date(a.date)) || ((b.createdAt||0) - (a.createdAt||0)));
-  wrap.innerHTML = sorted.map(m => {
+  const sorted = [...matches].sort((a,b)=> (new Date(b.date) - new Date(a.date)) || ((b.createdAt||0) - (a.createdAt||0)));
+  wrap.innerHTML = seasonSelectHtml() + sorted.map(m => {
     // Aggregate goals and assists per player
     const playerStats = {};
     m.events.forEach(e => {

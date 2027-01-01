@@ -61,6 +61,10 @@ export function profileFormHtml(player){
   const pr = player.profile || {};
   return `
     <div class="profile-form" data-player-id="${player.id}" data-mode="edit">
+      ${state.isAdmin ? `
+        <label>Player name (saved in CAPS)</label>
+        <input type="text" class="pf-name" style="text-transform:uppercase;" value="${escapeHtml(player.name)}">
+      ` : ''}
       ${profileFieldsHtml(pr)}
       <div style="display:flex; gap:8px; margin-top:4px;">
         <button type="button" class="primary pf-save" style="width:auto; flex:1;">Save card</button>
@@ -232,10 +236,20 @@ export async function handleProfileSave(formEl){
   const position = formEl.querySelector('.pf-position').value;
   if(!position){ showToast('Pick a position first'); return; }
 
-  const profile = readProfileFieldsFromForm(formEl);
+  const changes = { profile: readProfileFieldsFromForm(formEl) };
+
+  // Renaming is admin only. Matches, votes and awards point at the player's
+  // ID, not the name, so a new name shows up everywhere including history.
+  const nameInput = formEl.querySelector('.pf-name');
+  if(state.isAdmin && nameInput){
+    const name = nameInput.value.trim().toUpperCase();
+    if(!name){ showToast('Enter a name first'); return; }
+    if(state.data.players.some(p => p.id !== playerId && p.name === name)){ showToast('That name is already taken'); return; }
+    changes.name = name;
+  }
 
   try{
-    await updateDoc(doc(playersCol, playerId), { profile });
+    await updateDoc(doc(playersCol, playerId), changes);
   }catch(e){
     showToast('Could not save card: ' + e.message);
     return;

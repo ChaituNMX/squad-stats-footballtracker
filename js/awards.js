@@ -1,12 +1,13 @@
 /* ---------- Yearly awards  ----------
-   Four season-long "hall of fame" style awards, computed per calendar
+   Five season-long "hall of fame" style awards, computed per calendar
    year from the match date:
    - Ballon d'Or (Player of the Year): most leaderboard points that year,
      with the same tiebreaks as the Leaderboard tab
    - MVP Hoarder: most MVP awards that year. Needs a single leader with
      at least 2, otherwise it shows "No clear winner"
    - Golden Boot: most goals scored that year
-   - Playmaker of the Year: most assists that year
+   - Maestro Award: most assists that year
+   - Great Wall Award: most defence points that year
    Apart from MVP Hoarder, ties are shown as a shared win rather than
    arbitrarily picking one name. Shows every year present in the match data, most
    recent first, not just the current year - so past seasons stay
@@ -53,21 +54,38 @@ function nameOf(id){
   return p ? p.name : '(removed player)';
 }
 
-function topPlayers(countsObj){
-  const entries = Object.entries(countsObj);
-  if(entries.length === 0) return { count: 0, ids: [] };
-  const max = Math.max(...entries.map(([, c]) => c));
-  if(max === 0) return { count: 0, ids: [] };
-  return { count: max, ids: entries.filter(([, c]) => c === max).map(([id]) => id) };
+/* Turns [id, score] rows, best first, into the winner(s) plus the next two
+   places. Rows the compare function can't separate share a place. */
+function toAward(rows, compare, value){
+  const places = [];
+  rows.forEach(row => {
+    const last = places[places.length - 1];
+    if(last && compare(last.row, row) === 0) last.ids.push(row[0]);
+    else places.push({ row, count: value(row[1]), ids: [row[0]] });
+  });
+  const [first, ...rest] = places.map(({ count, ids }) => ({ count, ids }));
+  return { ...(first || { count: 0, ids: [] }), runnersUp: rest.slice(0, 2) };
 }
 
-/* Leader(s) by points, then G+A, goals and matches played - keep in step
-   with the sort in leaderboard.js. */
-function pointsLeaders(matches){
-  const compare = (a, b) => b.points - a.points || (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || b.matches - a.matches;
-  const rows = Object.values(computePlayerStats(matches)).sort(compare);
-  if(rows.length === 0 || rows[0].points === 0) return { count: 0, ids: [] };
-  return { count: rows[0].points, ids: rows.filter(r => compare(r, rows[0]) === 0).map(r => r.id) };
+function topPlayers(countsObj){
+  const compare = (a, b) => b[1] - a[1];
+  const rows = Object.entries(countsObj).filter(([, c]) => c > 0).sort(compare);
+  return toAward(rows, compare, c => c);
+}
+
+/* Ranked by points, then G+A, goals and matches played - keep in step with
+   the sort in leaderboard.js. */
+function pointsRanking(matches){
+  const compare = ([, a], [, b]) => b.points - a.points || (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || b.matches - a.matches;
+  const rows = Object.entries(computePlayerStats(matches)).filter(([, r]) => r.points > 0).sort(compare);
+  return toAward(rows, compare, r => r.points);
+}
+
+/* Defence points: the per-match defensive bonus plus Best Defender picks */
+function defenceRanking(matches){
+  const counts = {};
+  Object.entries(computePlayerStats(matches)).forEach(([id, r]) => { counts[id] = r.defPoints; });
+  return topPlayers(counts);
 }
 
 export function computeYearlyAwards(){
@@ -96,7 +114,8 @@ export function computeYearlyAwards(){
   return years.map(year => ({
     year,
     matches: byYear[year].matches,
-    ballonDor: pointsLeaders(byYear[year].matches),
+    ballonDor: pointsRanking(byYear[year].matches),
+    greatWall: defenceRanking(byYear[year].matches),
     mvpHoarder: topPlayers(byYear[year].mvpCounts),
     goldenBoot: topPlayers(byYear[year].goalCounts),
     playmaker: topPlayers(byYear[year].assistCounts)
@@ -124,7 +143,8 @@ function winnerCardHtml(id, row){
 const AWARDS = [
   { key: 'ballonDor',  title: "Ballon d'Or",           emoji: '🏆', unit: 'point' },
   { key: 'goldenBoot', title: 'Golden Boot',           emoji: '👟', unit: 'goal' },
-  { key: 'playmaker',  title: 'Playmaker of the Year', emoji: '🎯', unit: 'assist' },
+  { key: 'playmaker',  title: 'Maestro Award',         emoji: '🎯', unit: 'assist' },
+  { key: 'greatWall',  title: 'Great Wall Award',      emoji: '🧱', unit: 'defence point' },
   { key: 'mvpHoarder', title: 'MVP Hoarder',           emoji: '🏅', unit: 'MVP' }
 ];
 
@@ -151,7 +171,7 @@ function awardsPageSelectHtml(){
 function seasonAwards(year){
   return computeYearlyAwards().find(a => a.year === year) || {
     year, matches: [],
-    ...Object.fromEntries(AWARDS.map(d => [d.key, { count: 0, ids: [] }]))
+    ...Object.fromEntries(AWARDS.map(d => [d.key, { count: 0, ids: [], runnersUp: [] }]))
   };
 }
 
@@ -164,6 +184,18 @@ function winnerOf(data, key){
 
 const noWinnerText = key => key === 'mvpHoarder' ? 'No clear winner' : 'No winner yet';
 
+const amount = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+
+function runnersUpHtml(places, unit){
+  if(places.length === 0) return '';
+  return `
+    <div class="runners-up">
+      <strong>Runners up:</strong>
+      ${places.map(p => `<div>${p.ids.map(id => escapeHtml(nameOf(id))).join(', ')} · ${amount(p.count, unit)}</div>`).join('')}
+    </div>
+  `;
+}
+
 function awardTileHtml(def, data, stats){
   const heading = `<div class="award-emoji">${def.emoji}</div><div class="award-title display">${def.title}</div>`;
   if(!revealed.has(`${data.year}:${def.key}`)){
@@ -171,7 +203,7 @@ function awardTileHtml(def, data, stats){
   }
   const award = winnerOf(data, def.key);
   const body = award
-    ? `<div class="award-note">${award.count} ${def.unit}${award.count === 1 ? '' : 's'}</div>${award.ids.map(id => winnerCardHtml(id, stats[id])).join('')}`
+    ? `<div class="award-note">${award.count} ${def.unit}${award.count === 1 ? '' : 's'}</div>${award.ids.map(id => winnerCardHtml(id, stats[id])).join('')}${runnersUpHtml(award.runnersUp, def.unit)}`
     : `<div class="award-note">${noWinnerText(def.key)}</div>`;
   return `<div class="award-tile">${heading}${body}</div>`;
 }

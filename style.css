@@ -711,7 +711,15 @@
   }
   /* Season awards */
   .season-picker select{ margin-top:6px; font-size:18px; font-weight:700; border:2px solid var(--pitch-dark); }
-  .award-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:stretch; }
+  /* Five cards: 3 then 2 centred, or 2 per row on phones with the last centred */
+  .award-grid{ display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; align-items:stretch; }
+  .award-grid > *{ grid-column:span 3; }
+  .award-grid > :last-child{ grid-column:1 / -1; justify-self:center; width:calc(50% - 5px); }
+  @media (min-width:600px){
+    .award-grid{ grid-auto-rows:1fr; }
+    .award-grid > *, .award-grid > :last-child{ grid-column:span 2; width:auto; justify-self:stretch; }
+    .award-grid > :nth-child(4){ grid-column:2 / span 2; }
+  }
   .award-tile{
     background:var(--card); border:1px solid var(--line); border-radius:10px;
     display:flex; flex-direction:column; padding:14px 8px; text-align:center; color:var(--ink); font-family:'Work Sans', sans-serif;
@@ -724,3 +732,6 @@
   .award-tile .fpl-card{ flex:1; margin-top:10px; padding:12px 6px; }
   .award-tile .fpl-secondary-stats{ gap:8px; margin-bottom:6px; }
   .award-tile .fpl-name{ font-size:22px; overflow-wrap:anywhere; }
+  .runners-up{ margin-top:10px; font-size:11px; line-height:1.6; color:rgba(22,24,28,0.7); overflow-wrap:anywhere; animation:pop-in .35s ease-out; }
+  @keyframes pop-in{ from{ opacity:0; transform:translateY(-6px); } }
+  @media (prefers-reduced-motion: reduce){ .runners-up{ animation:none; } }
